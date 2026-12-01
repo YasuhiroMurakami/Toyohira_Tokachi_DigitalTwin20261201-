@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>CesiumJS - River Facility Map</title>
+<style>
+html, body, #cesiumContainer { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+</style>
+</head>
+<body>
+<div id="cesiumContainer"></div>
+
+<script>
+// URLの自動書き換え対策
+const protocol = "https:", domain = "cesium.com", folder = "downloads/cesiumjs/releases/1.120/Build/Cesium";
+const targetUrl = protocol + "//" + domain + "/" + folder + "/";
+
+// CSSとJSの読み込み
+const linkEl = document.createElement('link');
+linkEl.rel = 'stylesheet'; linkEl.href = targetUrl + 'Widgets/widgets.css';
+document.head.appendChild(linkEl);
+
+const scriptEl = document.createElement('script');
+scriptEl.src = targetUrl + 'Cesium.js';
+scriptEl.onload = () => { runMap(); };
+document.head.appendChild(scriptEl);
+
+function runMap() {
+    Cesium.Ion.defaultAccessToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJub25jZSI6IkFIZWRJWFk2XzRIUHNyWmIiLCJqdGkiOiJiZTQ2YjJkNy1hOTFmLTQyMWYtYmYzYy0zZmVhMmU4MTk0NjQiLCJpZCI6NDU4NzA2LCJzdWIiOiJ5YXN1aGlybyBtdXJha2FtaSIsImlzcyI6Imh0dHBzOi8vYXBpLmNlc2l1bS5jb20iLCJhdWQiOiJUb3lvaGlyYV9SaXYgRGlnaXRhbCBUd2luMDMiLCJpYXQiOjE3OTQ4MTUyNzR9.Y8CPTluC20Ft0UFgScrMXKhP5GYyKxwTEN2dibVmcA0";
+
+    (async () => {
+        // 地図の初期化
+        const viewer = new Cesium.Viewer("cesiumContainer", { baseLayerPicker: true });
+        viewer.scene.globe.show = false; // Google 3D Tilesとの重複防止
+
+        // Google 3D Tilesの読み込み
+        try {
+            const tileset = await Cesium.Cesium3DTileset.fromIonAssetId(2275207);
+            viewer.scene.primitives.add(tileset);
+        } catch (e) { console.error("3D Tilesエラー:", e); }
+
+        // 1. 元のGeoJSONの読み込み（樋門・排水機場等）
+        try {
+            const dataSource =
+            await Cesium.GeoJsonDataSource.load(
+            '04_Himon_xyz4326.geojson',
+        {
+            markerSize: 0,
+            markerSymbol: '',
+            markerColor: Cesium.Color.TRANSPARENT
+        }
+        );
+
+            await viewer.dataSources.add(dataSource);
+
+        // 施設表示のカスタマイズ
+dataSource.entities.values.forEach(entity => {
+
+    entity.point = undefined;
+
+    const pos =
+        entity.position.getValue(
+            Cesium.JulianDate.now()
+        );
+
+    if (!pos) return;
+
+    const carto =
+        Cesium.Cartographic.fromCartesian(
+            pos
+        );
+
+    let facilityHeight =
+        carto.height;
+
+    if (
+        entity.properties &&
+        entity.properties["Base Hight m"]
+    ) {
+
+        facilityHeight = Number(
+            entity.properties[
+                "Base Hight m"
+            ].getValue()
+        );
+
+    }
+
+const poleHeight = 50.0;
+
+// 地面から少し浮かせる高さ
+const offset = 20.0;
+
+// 棒の根元
+const groundPos =
+    Cesium.Cartesian3.fromRadians(
+        carto.longitude,
+        carto.latitude,
+        facilityHeight + offset
+    );
+
+// 棒の先端
+const topPos =
+    Cesium.Cartesian3.fromRadians(
+        carto.longitude,
+        carto.latitude,
+        facilityHeight +
+        offset +
+        poleHeight
+    );
+
+    // 赤棒
+    viewer.entities.add({
+        polyline: {
+            positions: [
+                groundPos,
+                topPos
+            ],
+            width: 8,
+            material: Cesium.Color.RED
+        }
+    });
+
+
+    // 敷高の点
+viewer.entities.add({
+
+    position: groundPos,
+
+    point: {
+        pixelSize: 10,
+        color: Cesium.Color.RED,
+        outlineWidth: 2,
+        outlineColor: Cesium.Color.WHITE
+    }
+
+});
+
+
+    // ラベル位置
+    entity.position =
+        new Cesium.ConstantPositionProperty(
+            topPos
+        );
+
+    const facilityName =
+        entity.properties &&
+        entity.properties["name"]
+        ? entity.properties["name"].getValue()
+        : "";
+
+    entity.label =
+        new Cesium.LabelGraphics({
+
+            text: facilityName,
+
+            font:
+                "bold 18px sans-serif",
+
+             showBackground: false,
+
+           // backgroundColor:
+           // Cesium.Color.RED,
+
+            fillColor: Cesium.Color.WHITE,
+
+            outlineColor: Cesium.Color.BLACK,
+
+            outlineWidth: 4,
+
+            style:
+                Cesium.LabelStyle.FILL_AND_OUTLINE,
+
+            verticalOrigin:
+                Cesium.VerticalOrigin.BOTTOM,
+
+            pixelOffset:
+                new Cesium.Cartesian2(
+                    0,
+                    -10
+                ),
+
+            disableDepthTestDistance:
+                Number.POSITIVE_INFINITY
+        });
+
+});
+await viewer.zoomTo(dataSource);
+
+}
+catch(e) {
+    console.error(
+        "Himonエラー:",
+        e
+    );
+}
+
+            // 2. ラインshp (KP_line_json.geojson) の読み込み
+            try {
+            const lineDataSource = await Cesium.GeoJsonDataSource.load('KP_line_json.geojson', {
+                stroke: Cesium.Color.YELLOW,
+                strokeWidth: 5
+            });
+            await viewer.dataSources.add(lineDataSource);
+            
+            // 地形に沿わせる設定
+            lineDataSource.entities.values.forEach(entity => {
+
+            if (entity.polyline) {
+            entity.polyline.clampToGround = true;
+            }
+
+            const positions =
+            entity.polyline.positions.getValue(
+            Cesium.JulianDate.now()
+        );
+
+            if (positions && positions.length > 1) {
+
+            const midpoint =
+            Cesium.Cartesian3.midpoint(
+                positions[0],
+                positions[1],
+                new Cesium.Cartesian3()
+            );
+
+            viewer.entities.add({
+
+            position: midpoint,
+
+            label: {
+
+                text: String(entity.name),
+
+                font: '16px sans-serif',
+
+                fillColor: Cesium.Color.YELLOW,
+
+                outlineColor: Cesium.Color.BLACK,
+
+                outlineWidth: 3,
+
+                style:
+                    Cesium.LabelStyle.FILL_AND_OUTLINE,
+
+                disableDepthTestDistance:
+                    Number.POSITIVE_INFINITY,
+
+                pixelOffset:
+                    new Cesium.Cartesian2(0, -10)
+
+            }
+
+        });
+
+    }
+
+});
+        } catch (e) { console.error("ラインエラー:", e); }
+
+            // 3. ポイントshp (KP_point_json3.geojson) の読み込みと押しピン化
+            try {
+            const pointDataSource = await Cesium.GeoJsonDataSource.load('KP_point_json3.geojson');
+            await viewer.dataSources.add(pointDataSource);
+
+            pointDataSource.entities.values.forEach(entity => {
+                entity.point = undefined; // 点表示をオフ
+                
+                // 押しピン（Billboard）の設定
+                entity.billboard = {
+                    image: Cesium.buildModuleUrl('Assets/Textures/pin.png'),
+                    color: Cesium.Color.RED,
+                    verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+                    heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, // 地表に密着
+                    disableDepthTestDistance: Number.POSITIVE_INFINITY       // 埋まり防止（最前面表示）
+                };
+
+                // ラベルの埋まり防止
+                if (entity.label) {
+                    entity.label.heightReference = Cesium.HeightReference.CLAMP_TO_GROUND;
+                    entity.label.disableDepthTestDistance = Number.POSITIVE_INFINITY;
+                }
+            });
+
+} catch (e) {
+    console.error(
+        "ポイントエラー:",
+        e
+    );
+}
+
+// 4. 水位観測所
+try {
+
+    const gaugeDataSource =
+        await Cesium.GeoJsonDataSource.load(
+            'Ishikari_river_level_gauge.geojson'
+        );
+
+    await viewer.dataSources.add(
+        gaugeDataSource
+    );
+
+    gaugeDataSource.entities.values.forEach(
+        entity => {
+
+        // 元ポイント非表示
+        entity.point = undefined;
+
+        const pos =
+            entity.position.getValue(
+                Cesium.JulianDate.now()
+            );
+
+        const carto =
+            Cesium.Cartographic.fromCartesian(
+                pos
+            );
+
+        const baseOffset = 50.0;
+        const poleHeight = 50.0;
+
+        const groundPos =
+            Cesium.Cartesian3.fromRadians(
+                carto.longitude,
+                carto.latitude,
+                carto.height + baseOffset
+            );
+
+        const topPos =
+            Cesium.Cartesian3.fromRadians(
+                carto.longitude,
+                carto.latitude,
+                carto.height +
+                baseOffset +
+                poleHeight
+            );
+
+        // 水色太棒
+        viewer.entities.add({
+
+            polyline : {
+
+                positions : [
+                    groundPos,
+                    topPos
+                ],
+
+                width : 4,
+
+                material :
+                    Cesium.Color.CYAN
+
+            }
+
+        });
+
+        // ラベル位置
+        entity.position = topPos;
+
+        entity.label =
+            new Cesium.LabelGraphics({
+
+            text :
+                entity.properties.name.getValue(),
+
+            font :
+                "16px sans-serif",
+
+            fillColor :
+                Cesium.Color.CYAN,
+
+            outlineColor :
+                Cesium.Color.BLACK,
+
+            outlineWidth :
+                3,
+
+            style :
+                Cesium.LabelStyle.FILL_AND_OUTLINE,
+
+            verticalOrigin :
+                Cesium.VerticalOrigin.BOTTOM,
+
+            pixelOffset :
+                new Cesium.Cartesian2(
+                    0,
+                    -25
+                ),
+
+            disableDepthTestDistance :
+                Number.POSITIVE_INFINITY
+
+        });
+
+        entity.description = `
+        <table>
+        <tr>
+        <th>観測所</th>
+        <td>${entity.properties.name.getValue()}</td>
+        </tr>
+        <tr>
+        <th>河川</th>
+        <td>${entity.properties.river.getValue()}</td>
+        </tr>
+        <tr>
+        <th>管理者</th>
+        <td>${entity.properties.ministry.getValue()}</td>
+        </tr>
+        </table>
+        `;
+
+    });
+
+}
+catch(e) {
+
+    console.error(
+        "水位観測所エラー:",
+        e
+    );
+
+}
+
+
+//水門START
+
+// 5. 水門
+try {
+
+    const suimonDataSource =
+        await Cesium.GeoJsonDataSource.load(
+            '05_Suimon_xyz4326.geojson'
+        );
+
+    await viewer.dataSources.add(
+        suimonDataSource
+    );
+
+    suimonDataSource.entities.values.forEach(
+        entity => {
+
+entity.point = undefined;
+entity.label = undefined;
+entity.billboard = undefined;
+
+            const pos =
+                entity.position.getValue(
+                    Cesium.JulianDate.now()
+                );
+
+            if (!pos) return;
+
+            const carto =
+                Cesium.Cartographic.fromCartesian(
+                    pos
+                );
+
+            let facilityHeight =
+                carto.height;
+
+            if (
+                entity.properties &&
+                entity.properties["Base height"]
+            ) {
+
+                facilityHeight = Number(
+                    entity.properties[
+                        "Base height"
+                    ].getValue()
+                );
+            }
+
+            const offset = 20.0;
+            const poleHeight = 50.0;
+
+            const groundPos =
+                Cesium.Cartesian3.fromRadians(
+                    carto.longitude,
+                    carto.latitude,
+                    facilityHeight +
+                    offset
+                );
+
+            const topPos =
+                Cesium.Cartesian3.fromRadians(
+                    carto.longitude,
+                    carto.latitude,
+                    facilityHeight +
+                    offset +
+                    poleHeight
+                );
+
+            // 青色ポール
+            viewer.entities.add({
+
+                polyline: {
+
+                    positions: [
+                        groundPos,
+                        topPos
+                    ],
+
+                    width: 4,
+
+                    material:
+                        Cesium.Color.BLUE
+                }
+
+            });
+
+            entity.position =
+                new Cesium.ConstantPositionProperty(
+                    topPos
+                );
+
+            const facilityName =
+                entity.properties["name"]
+                    .getValue();
+
+// ラベルの修飾
+         entity.label =
+            new Cesium.LabelGraphics({
+
+            text: facilityName,
+
+            font: "bold 18px sans-serif",
+
+            showBackground: false,
+
+            fillColor: Cesium.Color.WHITE,
+
+            outlineColor: Cesium.Color.BLUE,
+
+            outlineWidth: 5,
+
+           style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+
+           verticalOrigin:
+           Cesium.VerticalOrigin.BOTTOM,
+
+        pixelOffset:
+            new Cesium.Cartesian2(
+                0,
+                -10
+            ),
+
+        disableDepthTestDistance:
+            Number.POSITIVE_INFINITY
+    });
+
+//ラベルの修飾　end
+
+            entity.description = `
+            <table>
+            <tr>
+                <th>施設名</th>
+                <td>${facilityName}</td>
+            </tr>
+            <tr>
+                <th>管理事務所</th>
+                <td>${entity.properties.office.getValue()}</td>
+            </tr>
+            <tr>
+                <th>堤体高</th>
+                <td>${entity.properties["Height m"].getValue()} m</td>
+            </tr>
+            <tr>
+                <th>開口幅</th>
+                <td>${entity.properties["Width m"].getValue()} m</td>
+            </tr>
+            </table>
+            `;
+
+        });
+
+}
+catch(e) {
+
+    console.error(
+        "水門エラー:",
+        e
+    );
+
+}
+
+//水門END
+
+//排水機場START
+
+// 6. 排水機場
+try {
+
+    const pompDataSource =
+        await Cesium.GeoJsonDataSource.load(
+            '08_PompST_xyz4326.geojson'
+        );
+
+    await viewer.dataSources.add(
+        pompDataSource
+    );
+
+    pompDataSource.entities.values.forEach(
+        entity => {
+
+        entity.point = undefined;
+        entity.billboard = undefined;
+
+        const pos =
+            entity.position.getValue(
+                Cesium.JulianDate.now()
+            );
+
+        if (!pos) return;
+
+        const carto =
+            Cesium.Cartographic.fromCartesian(
+                pos
+            );
+
+        const facilityHeight =
+            carto.height;
+
+        const offset = 20.0;
+        const poleHeight = 50.0;
+
+        const groundPos =
+            Cesium.Cartesian3.fromRadians(
+                carto.longitude,
+                carto.latitude,
+                facilityHeight + offset
+            );
+
+        const topPos =
+            Cesium.Cartesian3.fromRadians(
+                carto.longitude,
+                carto.latitude,
+                facilityHeight +
+                offset +
+                poleHeight
+            );
+
+        // 緑色ポール
+        viewer.entities.add({
+            polyline : {
+                positions : [
+                    groundPos,
+                    topPos
+                ],
+                width : 4,
+                material :
+                    Cesium.Color.LIME
+            }
+        });
+
+        // 根元ポイント
+        viewer.entities.add({
+            position: groundPos,
+            point: {
+                pixelSize: 10,
+                color: Cesium.Color.LIME,
+                outlineColor: Cesium.Color.WHITE,
+                outlineWidth: 2
+            }
+        });
+
+        // ラベル位置
+        entity.position =
+            new Cesium.ConstantPositionProperty(
+                topPos
+            );
+
+        const facilityName =
+            entity.properties.name.getValue();
+
+        entity.label =
+            new Cesium.LabelGraphics({
+
+                text :
+                    facilityName,
+
+                font :
+                    "bold 18px sans-serif",
+
+                showBackground :
+                    false,
+
+               // backgroundColor :
+               //     Cesium.Color.LIME,
+
+                fillColor :
+                    Cesium.Color.GREEN,
+
+                outlineColor :
+                    Cesium.Color.WHITE,
+
+                outlineWidth :
+                    4,
+
+                style :
+                    Cesium.LabelStyle.FILL_AND_OUTLINE,
+
+                verticalOrigin :
+                    Cesium.VerticalOrigin.BOTTOM,
+
+                pixelOffset :
+                    new Cesium.Cartesian2(
+                        0,
+                        -10
+                    ),
+
+                disableDepthTestDistance :
+                    Number.POSITIVE_INFINITY
+            });
+
+        entity.description = `
+        <table>
+        <tr>
+            <th>施設名</th>
+            <td>${entity.properties.name.getValue()}</td>
+        </tr>
+        <tr>
+            <th>河川名</th>
+            <td>${entity.properties.Riv.getValue()}</td>
+        </tr>
+        <tr>
+            <th>所在地</th>
+            <td>${entity.properties.location.getValue()}</td>
+        </tr>
+        <tr>
+            <th>管理事務所</th>
+            <td>${entity.properties.office.getValue()}</td>
+        </tr>
+        <tr>
+            <th>排水量</th>
+            <td>${entity.properties["?/s"].getValue()} m³/s</td>
+        </tr>
+        <tr>
+            <th>ポンプ台数</th>
+            <td>${entity.properties["Number of ponps"].getValue()} 台</td>
+        </tr>
+        <tr>
+            <th>HWL</th>
+            <td>${entity.properties["HWL m"].getValue()} m</td>
+        </tr>
+        </table>
+        `;
+
+    });
+
+}
+catch(e) {
+
+    console.error(
+        "排水機場エラー:",
+        e
+    );
+
+}
+
+//排水機場END
+
+
+viewer.camera.flyTo({
+
+    destination :
+        Cesium.Cartesian3.fromDegrees(
+            141.36,
+            43.03,
+            15000
+        ),
+
+    duration : 3
+
+});
+
+})();
+}
+</script>
+</body>
+</html>

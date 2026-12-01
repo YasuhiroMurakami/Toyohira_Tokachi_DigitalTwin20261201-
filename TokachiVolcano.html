@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Tokachidake Digital Twin</title>
+
+<style>
+html,body,#cesiumContainer{
+    width:100%;
+    height:100%;
+    margin:0;
+    overflow:hidden;
+}
+
+#menu{
+    position:absolute;
+    top:10px;
+    left:10px;
+    z-index:9999;
+    background:rgba(255,255,255,0.9);
+    padding:10px;
+    border-radius:6px;
+    font-size:14px;
+    box-shadow:0 2px 8px rgba(0,0,0,0.3);
+}
+
+#yearLabel{
+    position:absolute;
+    top:15px;
+    right:20px;
+
+    z-index:9999;
+
+    font-size:48px;
+    font-weight:bold;
+
+    color:white;
+
+    text-shadow:
+        0 0 5px black,
+        0 0 10px black,
+        0 0 20px black;
+}
+
+</style>
+
+</head>
+
+<body>
+
+<div id="cesiumContainer"></div>
+
+<div id="menu">
+
+<h3>熱分布表示</h3>
+
+<select id="thermalSelect">
+
+    <option value="none">
+    表示なし
+    </option>
+
+    <option value="2021">
+    2021/04/11
+    </option>
+
+    <option value="2022">
+    2022/04/11
+    </option>
+
+    <option value="2024">
+    2024/04/08
+    </option>
+
+    <option value="2025">
+    2025/04/11
+    </option>
+
+    <option value="2026">
+    2026/04/06
+    </option>
+
+</select>
+
+<br><br>
+
+<label>
+透明度
+</label>
+
+<input
+type="range"
+id="opacitySlider"
+min="0"
+max="100"
+value="60">
+
+<span id="opacityValue">
+60%
+</span>
+
+<br><br>
+
+<button id="playBtn">
+▶ アニメーション
+</button>
+
+</div>
+
+<div id="yearLabel">
+----
+</div>
+
+<script>
+
+// Cesium CDN
+const protocol = "https:";
+const domain = "cesium.com";
+const folder =
+"downloads/cesiumjs/releases/1.120/Build/Cesium";
+
+const targetUrl =
+protocol + "//" + domain + "/" + folder + "/";
+
+const linkEl = document.createElement("link");
+linkEl.rel = "stylesheet";
+linkEl.href =
+targetUrl + "Widgets/widgets.css";
+document.head.appendChild(linkEl);
+
+const scriptEl =
+document.createElement("script");
+
+scriptEl.src =
+targetUrl + "Cesium.js";
+
+scriptEl.onload =
+()=>{ runMap(); };
+
+document.head.appendChild(scriptEl);
+
+function runMap(){
+
+Cesium.Ion.defaultAccessToken =
+"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiIyYmRlODgzOS1hZDZlLTRmNjEtOWM0NS0wYTljNGRkMjlhYzMiLCJpZCI6NDU4NzA2LCJpc3MiOiJodHRwczovL2FwaS5jZXNpdW0uY29tIiwiYXVkIjoidW5kZWZpbmVkX2RlZmF1bHQiLCJpYXQiOjE3ODQ2MTUwMDN9.R7GN0aTFbfIX-Fn8M8NbAkkleMaSRKT2CdnVFm1HTRw";
+
+(async()=>{
+
+//////////////////////////////////////////////////////
+// Viewer
+//////////////////////////////////////////////////////
+
+const viewer =
+new Cesium.Viewer(
+    "cesiumContainer",
+    {
+        baseLayerPicker:true
+    }
+);
+
+viewer.scene.globe.show = true;
+
+let thermalLayer = null;
+
+const thermalFiles = {
+
+    "2021":"20210411_thermal.png",
+
+    "2022":"20220411_thermal.png",
+
+    "2024":"20240408_thermal.png",
+
+    "2025":"20250411_thermal.png",
+
+    "2026":"20260406_thermal.png"
+
+};
+
+const thermalExtent =
+Cesium.Rectangle.fromDegrees(
+
+    142.654571430,
+    43.407310620,
+
+    142.679458037,
+    43.431795830
+
+);
+
+//////////////////////////////////////////////////////
+// Google Photorealistic 3D Tiles
+//////////////////////////////////////////////////////
+
+const tileset =
+await Cesium.Cesium3DTileset
+.fromIonAssetId(2275207);
+
+viewer.scene.primitives.add(
+    tileset
+);
+
+tileset.show = true;
+
+//await tileset.readyPromise;
+
+//////////////////////////////////////////////////////
+// 1926土石流範囲
+//////////////////////////////////////////////////////
+
+const debris =
+await Cesium.GeoJsonDataSource.load(
+    "1926_debris_flow_area.geojson",
+    {
+
+        fill:
+            Cesium.Color.RED.withAlpha(0.30),
+
+        stroke:
+            Cesium.Color.RED,
+
+        strokeWidth:3,
+
+        clampToGround:true
+
+    }
+);
+
+viewer.dataSources.add(debris);
+
+debris.entities.values.forEach(entity=>{
+
+    if(entity.polygon){
+
+        entity.polygon.material =
+            Cesium.Color.RED.withAlpha(0.30);
+
+        entity.polygon.outline = true;
+
+        entity.polygon.outlineColor =
+            Cesium.Color.RED;
+
+        entity.polygon.perPositionHeight = false;
+
+    }
+
+});
+
+//////////////////////////////////////////////////////
+// 富良野川砂防堰堤
+//////////////////////////////////////////////////////
+
+const furano =
+await Cesium.GeoJsonDataSource.load(
+    "Furano_Sabo_dam.geojson"
+);
+
+viewer.dataSources.add(furano);
+
+furano.entities.values.forEach(entity=>{
+
+    if(entity.polyline){
+
+        entity.polyline.width = 2;
+        entity.polyline.material =
+            Cesium.Color.BLUE;
+
+        entity.polyline.clampToGround =
+            true;
+
+    }
+
+});
+
+//////////////////////////////////////////////////////
+// 美瑛川砂防堰堤
+//////////////////////////////////////////////////////
+
+const biei =
+await Cesium.GeoJsonDataSource.load(
+    "Biei_Sabo_dam.geojson"
+);
+
+viewer.dataSources.add(biei);
+
+biei.entities.values.forEach(entity=>{
+
+    if(entity.polyline){
+
+        entity.polyline.width = 2;
+
+        entity.polyline.material =
+            Cesium.Color.CYAN;
+
+        entity.polyline.clampToGround =
+            true;
+
+    }
+
+});
+
+//////////////////////////////////////////////////////
+// 火口・施設名
+//////////////////////////////////////////////////////
+
+const crater =
+await Cesium.GeoJsonDataSource.load(
+    "Tokachi_Crater_Name.geojson",
+    {
+        markerSize:0,
+        markerColor:
+            Cesium.Color.TRANSPARENT
+    }
+);
+
+viewer.dataSources.add(crater);
+
+crater.entities.values.forEach(entity=>{
+
+    entity.point = undefined;
+
+    const pos =
+        entity.position.getValue(
+            Cesium.JulianDate.now()
+        );
+
+    const carto =
+        Cesium.Cartographic.fromCartesian(
+            pos
+        );
+
+    const lon =
+        Cesium.Math.toDegrees(
+            carto.longitude
+        );
+
+    const lat =
+        Cesium.Math.toDegrees(
+            carto.latitude
+        );
+
+    let z = 0;
+
+    if(
+        entity.properties &&
+        entity.properties.Elevation1
+    ){
+
+        z =
+        Number(
+            entity.properties
+            .Elevation1
+            .getValue()
+        );
+
+    }
+
+    const groundPos =
+        Cesium.Cartesian3.fromDegrees(
+            lon,
+            lat,
+            z
+        );
+
+    const topPos =
+        Cesium.Cartesian3.fromDegrees(
+            lon,
+            lat,
+            z + 500
+        );
+
+    //////////////////////////////////////////////////
+    // 赤太線
+    //////////////////////////////////////////////////
+
+    viewer.entities.add({
+
+        polyline:{
+
+            positions:[
+
+                groundPos,
+                topPos
+
+            ],
+
+            width:3,
+
+            material:
+                Cesium.Color.RED
+
+        }
+
+    });
+
+    //////////////////////////////////////////////////
+    // 名称ラベル
+    //////////////////////////////////////////////////
+
+    viewer.entities.add({
+
+        position:topPos,
+
+        label:{
+
+            text:
+                entity.properties.name
+                .getValue(),
+
+            font:
+                "15px sans-serif",
+
+            fillColor:
+                Cesium.Color.WHITE,
+
+            outlineColor:
+                Cesium.Color.BLACK,
+
+            outlineWidth:4,
+
+            style:
+                Cesium.LabelStyle
+                .FILL_AND_OUTLINE,
+
+            pixelOffset:
+                new Cesium.Cartesian2(
+                    0,
+                    -15
+                ),
+
+            disableDepthTestDistance:
+                Number.POSITIVE_INFINITY
+
+        }
+
+    });
+
+});
+
+///
+///thermal切替関数追加
+function loadThermal(year){
+
+    console.log("Loading:", thermalFiles[year]);
+
+    if(thermalLayer){
+        viewer.imageryLayers.remove(
+            thermalLayer
+        );
+        thermalLayer = null;
+    }
+
+    if(year === "none"){
+
+        document.getElementById(
+            "yearLabel"
+        ).innerText = "";
+
+        return;
+    }
+
+    thermalLayer =
+        viewer.imageryLayers.addImageryProvider(
+
+        new Cesium.SingleTileImageryProvider({
+
+            url : thermalFiles[year],
+
+            rectangle : thermalExtent
+
+        })
+
+    );
+
+    thermalLayer.alpha =
+    document.getElementById(
+        "opacitySlider"
+    ).value / 100;
+
+document.getElementById(
+    "yearLabel"
+).innerText = year;
+
+}
+
+/// thermal切り替え end
+///
+
+
+//////////////////////////////////////////////////////
+// VTOL飛行ログ
+//////////////////////////////////////////////////////
+
+const response =
+await fetch(
+    "Tokachi_VTOL_20260925.geojson"
+);
+
+const geojson =
+await response.json();
+
+const coords =
+geojson.features[0]
+.geometry.coordinates[0];
+
+const flightPositions =
+[];
+
+coords.forEach(p=>{
+
+    flightPositions.push(
+        p[0],
+        p[1],
+        p[2]
+    );
+
+});
+
+viewer.entities.add({
+
+    name:"VTOL Flight",
+
+    polyline:{
+
+        positions:
+
+        Cesium.Cartesian3
+        .fromDegreesArrayHeights(
+            flightPositions
+        ),
+
+        width:3,
+
+        material:
+            Cesium.Color.YELLOW,
+
+        clampToGround:false
+
+    }
+
+});
+
+//////////////////////////////////////////////////////
+// 初期視点
+//////////////////////////////////////////////////////
+
+document
+.getElementById(
+    "thermalSelect"
+)
+.addEventListener(
+    "change",
+    function(){
+
+        loadThermal(
+            this.value
+        );
+
+    }
+);
+
+
+document
+.getElementById("opacitySlider")
+.addEventListener(
+"input",
+function(){
+
+    document.getElementById(
+        "opacityValue"
+    ).innerText =
+    this.value + "%";
+
+    if(thermalLayer){
+
+        thermalLayer.alpha =
+            this.value / 100;
+
+    }
+
+});
+
+const years = [
+    "2021",
+    "2022",
+    "2024",
+    "2025",
+    "2026"
+];
+
+let playing = false;
+let timer = null;
+
+document
+.getElementById("playBtn")
+.addEventListener(
+"click",
+function(){
+
+    if(!playing){
+
+        let idx = 0;
+
+        timer = setInterval(()=>{
+
+            loadThermal(
+                years[idx]
+            );
+
+            document
+            .getElementById(
+                "thermalSelect"
+            ).value =
+                years[idx];
+
+            idx++;
+
+            if(idx >= years.length){
+                idx = 0;
+            }
+
+        },800);
+
+        this.innerText =
+            "■停止";
+
+        playing = true;
+
+    }else{
+
+        clearInterval(timer);
+
+        this.innerText =
+            "▶ アニメーション";
+
+        playing = false;
+
+    }
+
+});
+
+loadThermal("2021");
+
+document.getElementById(
+    "thermalSelect"
+).value = "2021";
+
+viewer.flyTo(
+    crater,
+    {
+        duration:3
+    }
+);
+
+})();
+
+}
+
+</script>
+
+</body>
+</html>
